@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Road Damage Monitor — Demo Frontend</title>
+  <style>
+    :root{--accent:#1e88e5;--muted:#6b7280}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;color:#111;background:#f7fafc}
+    header{background:linear-gradient(90deg,#0ea5e9, #3b82f6);color:white;padding:20px}
+    .container{max-width:980px;margin:24px auto;padding:0 16px}
+    h1{margin:0;font-size:22px}
+    .hero{display:flex;gap:20px;align-items:center}
+    .card{background:white;border-radius:10px;padding:16px;box-shadow:0 6px 18px rgba(15,23,42,.06)}
+    .flex{display:flex;gap:12px;align-items:center}
+    button{background:var(--accent);color:white;border:0;padding:10px 14px;border-radius:8px;cursor:pointer}
+    button.secondary{background:#10b981}
+    .map{height:340px;border-radius:8px;overflow:hidden;position:relative;background:linear-gradient(180deg,#e6eefc,#eef6ff);display:flex;align-items:center;justify-content:center;color:var(--muted)}
+    form{display:grid;grid-template-columns:1fr 100px;gap:10px}
+    input,select,textarea{padding:10px;border-radius:6px;border:1px solid #e6edf3}
+    .reports{margin-top:12px}
+    .report-item{padding:10px;border-radius:8px;border:1px solid #eef2ff;margin-bottom:8px;background:#fff}
+    .small{font-size:13px;color:var(--muted)}
+    footer{max-width:980px;margin:32px auto;padding:12px 16px;color:var(--muted);font-size:14px}
+    .marker{position:absolute;width:18px;height:18px;border-radius:50%;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;font-size:11px;color:white}
+    .severity-low{background:#10b981}
+    .severity-medium{background:#f59e0b}
+    .severity-high{background:#ef4444}
+    @media (max-width:720px){.hero{flex-direction:column;align-items:stretch}.map{height:260px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container hero">
+      <div>
+        <h1>REAL-time Surface Condition Monitor — Demo</h1>
+        <div class="small">Frontend-only prototype. No server required. Use on a mobile device for best results.</div>
+      </div>
+      <div style="margin-left:auto" class="flex">
+        <button id="startBtn">Start Monitoring</button>
+        <button id="stopBtn" style="display:none;background:#ef4444">Stop</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h3>Live Map</h3>
+      <div class="map" id="map">
+        <div class="small">Map placeholder — detected potholes will appear below and as markers (simulated).</div>
+      </div>
+      <div style="margin-top:10px" class="small">Tip: Allow location access when prompted. On mobile, allow motion/access to detect bumps.</div>
+    </section>
+
+    <section style="margin-top:16px" class="card">
+      <h3>Manual Report</h3>
+      <form id="reportForm">
+        <div>
+          <input id="title" placeholder="Short title (e.g., Big pothole near 5th St)" required />
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <input id="lat" placeholder="Latitude" />
+            <input id="lon" placeholder="Longitude" />
+          </div>
+          <select id="severity" style="margin-top:8px">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+          <textarea id="notes" rows="2" placeholder="Additional notes (optional)" style="margin-top:8px"></textarea>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button type="submit">Report</button>
+          <button type="button" class="secondary" id="useMyLoc">Use My Location</button>
+        </div>
+      </form>
+
+      <div class="reports" id="reports"></div>
+    </section>
+
+    <section style="margin-top:16px" class="card">
+      <h3>How this demo works</h3>
+      <ol class="small">
+        <li>Press <b>Start Monitoring</b> to simulate automatic detection (on desktops it will simulate; on mobile it may use motion & geolocation).</li>
+        <li>Use <b>Manual Report</b> to add issues with coordinates.</li>
+        <li>All data is saved in your browser (localStorage). There is no backend.</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    Demo frontend — adapt for your ideathon. Open this file in a browser to run. (Uses Geolocation API and Device Motion when available.)
+  </footer>
+
+<script>
+// Simple frontend-only demo: stores reports in localStorage and shows markers.
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const map = document.getElementById('map');
+const reportsDiv = document.getElementById('reports');
+const reportForm = document.getElementById('reportForm');
+const useMyLoc = document.getElementById('useMyLoc');
+let monitoring = false;
+let motionHandler = null;
+
+function loadReports(){
+  const raw = localStorage.getItem('rdm_reports') || '[]';
+  return JSON.parse(raw);
+}
+function saveReports(list){
+  localStorage.setItem('rdm_reports', JSON.stringify(list));
+}
+function renderReports(){
+  const list = loadReports();
+  reportsDiv.innerHTML = '';
+  // Clear markers
+  map.querySelectorAll('.marker').forEach(m=>m.remove());
+  list.forEach((r,idx)=>{
+    const el = document.createElement('div');
+    el.className='report-item';
+    el.innerHTML = `<strong>${r.title}</strong> <div class="small">Severity: ${r.severity} • ${r.lat||'?'}, ${r.lon||'?'} • ${new Date(r.time).toLocaleString()}</div><div style='margin-top:6px'>${r.notes||''}</div>`;
+    reportsDiv.appendChild(el);
+    // create marker (position simulated)
+    const marker = document.createElement('div');
+    marker.className = 'marker ' + (r.severity==='high'? 'severity-high' : r.severity==='medium'? 'severity-medium' : 'severity-low');
+    marker.style.left = (20 + (idx*23 % 70)) + '%';
+    marker.style.top = (30 + (idx*17 % 40)) + '%';
+    marker.title = r.title + ' (' + (r.lat||'?') + ',' + (r.lon||'?') + ')';
+    marker.innerText = idx+1;
+    map.appendChild(marker);
+  });
+}
+
+reportForm.addEventListener('submit', e=>{
+  e.preventDefault();
+  const title = document.getElementById('title').value.trim();
+  const lat = document.getElementById('lat').value.trim();
+  const lon = document.getElementById('lon').value.trim();
+  const severity = document.getElementById('severity').value;
+  const notes = document.getElementById('notes').value.trim();
+  const list = loadReports();
+  list.unshift({title, lat, lon, severity, notes, time: Date.now()});
+  saveReports(list);
+  reportForm.reset();
+  renderReports();
+});
+
+useMyLoc.addEventListener('click', ()=>{
+  if(!navigator.geolocation){
+    alert('Geolocation not supported');
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(pos=>{
+    document.getElementById('lat').value = pos.coords.latitude.toFixed(6);
+    document.getElementById('lon').value = pos.coords.longitude.toFixed(6);
+  }, err=>{alert('Unable to get location: '+err.message)});
+});
+
+startBtn.addEventListener('click', ()=>{
+  monitoring = true; startBtn.style.display='none'; stopBtn.style.display='inline-block';
+  // If device motion exists, try to use it; otherwise simulate events
+  if(window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function'){
+    // iOS 13+ permission flow
+    DeviceMotionEvent.requestPermission().then(res=>{
+      if(res==='granted'){
+        window.addEventListener('devicemotion', deviceMotionDetected);
+      } else { alert('Motion permission denied — demo will simulate bumps'); simulateBumps(); }
+    }).catch(()=>{ simulateBumps(); });
+  } else if(window.DeviceMotionEvent){
+    window.addEventListener('devicemotion', deviceMotionDetected);
+  } else {
+    simulateBumps();
+  }
+});
+
+stopBtn.addEventListener('click', ()=>{
+  monitoring=false; startBtn.style.display='inline-block'; stopBtn.style.display='none';
+  window.removeEventListener('devicemotion', deviceMotionDetected);
+  if(motionHandler) clearInterval(motionHandler);
+  motionHandler = null;
+});
+
+function deviceMotionDetected(e){
+  if(!monitoring) return;
+  // simple detection: large acceleration magnitude -> bump
+  const a = e.accelerationIncludingGravity;
+  if(!a) return;
+  const mag = Math.sqrt((a.x||0)*(a.x||0)+(a.y||0)*(a.y||0)+(a.z||0)*(a.z||0));
+  if(mag>20){ // threshold (tune for real device)
+    createDetectedReport('Auto-detected pothole', mag);
+  }
+}
+
+function simulateBumps(){
+  if(motionHandler) clearInterval(motionHandler);
+  motionHandler = setInterval(()=>{
+    if(!monitoring) return;
+    const chance = Math.random();
+    if(chance>0.75){
+      createDetectedReport('Simulated pothole', Math.floor(10+Math.random()*50));
+    }
+  }, 2200);
+}
+
+function createDetectedReport(title, score){
+  // try to get geolocation, else leave blank
+  const severity = score>35? 'high' : score>20? 'medium' : 'low';
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(pos=>{
+      addReport({title, lat:pos.coords.latitude.toFixed(6), lon:pos.coords.longitude.toFixed(6), severity, notes:'Auto-detected (score:'+Math.round(score)+')'});
+    }, ()=>{ addReport({title, lat:'', lon:'', severity, notes:'Auto-detected (score:'+Math.round(score)+')'}); });
+  } else {
+    addReport({title, lat:'', lon:'', severity, notes:'Auto-detected (score:'+Math.round(score)+')'});
+  }
+}
+
+function addReport(obj){
+  const list = loadReports();
+  obj.time = Date.now();
+  list.unshift(obj);
+  saveReports(list);
+  renderReports();
+}
+
+// initial render
+renderReports();
+</script>
+</body>
+</html>
